@@ -967,13 +967,26 @@ body.dark #herramientas-panel {
 
   <div id="contenedor-semana" style="display:none; margin-top:10px;">
   <input id="titulo-semana" placeholder="Título (ej. Semana del 7 al 13)" />
-  <select id="cantante-semana" style="margin-bottom:10px">
-  <option value="">🎤 Cantante</option>
-  <option value="Milly">Milly</option>
-  <option value="Carolina">Carolina</option>
-  <option value="Jason">Jason</option>
-</select>
   <textarea id="canciones-semana" placeholder="Canciones (una por línea)"></textarea>
+  <label for="vocalistas-semana" style="display:block; margin:8px 0 4px; font-weight:600;">
+    🎤 Vocalista de cada canción
+  </label>
+  <textarea id="vocalistas-semana"
+            placeholder="Un vocalista por línea y en el mismo orden de las canciones.
+Ejemplo:
+Milly
+Carolina
+Daiana
+Yarina"
+            style="min-height:110px;"></textarea>
+  <small style="display:block; margin-bottom:10px; opacity:.75;">
+    Escribe un nombre por línea, respetando el orden de las canciones. Deja la línea vacía si aún no está asignada.
+  </small>
+  <select id="cantante-semana" style="display:none" aria-hidden="true">
+    <option value=""></option><option value="Milly">Milly</option>
+    <option value="Carolina">Carolina</option><option value="Daiana">Daiana</option>
+    <option value="Yarina">Yarina</option>
+  </select>
   <textarea id="notas-edit-semana" placeholder="Notas de esta semana..."></textarea>
   <button onclick="guardarSeccion('semana')">Guardar sección</button>
 </div>
@@ -1158,14 +1171,33 @@ function escucharSeccion(tipo) {
 
     const data = snap.data();
 
+    if (modoEdicion && tipo === "semana") {
+      const tituloInput = document.getElementById("titulo-semana");
+      const cancionesInput = document.getElementById("canciones-semana");
+      const vocalistasInput = document.getElementById("vocalistas-semana");
+      if (tituloInput) tituloInput.value = data.titulo || "";
+      if (cancionesInput) cancionesInput.value = (data.canciones || []).join("\n");
+      if (vocalistasInput) {
+        vocalistasInput.value = (data.canciones || [])
+          .map(c => data.vocalistasPorCancion?.[c] || data.cantante || "")
+          .join("\n");
+      }
+    }
+
     const cont = document.getElementById(`mostrar-${tipo}`);
+    const fechaSemanaHtml = tipo === "semana" && data.fechaServicio
+      ? `<p class="fecha-servicio-semana" style="margin:4px 0 10px; font-weight:600;">${escaparHTML(formatearFechaServicio(data.fechaServicio))} </p>`
+      : "";
     cont.innerHTML = `
       <h3>${data.titulo || ""}</h3>
-      ${tipo === "semana"
-        ? `<p>🎤 Cantante: <strong>${data.cantante || "-"}</strong></p>`
-        : ""}
+      ${fechaSemanaHtml}
       <ul>
-        ${(data.canciones || []).map(c => `<li>${c}</li>`).join("")}
+        ${(data.canciones || []).map(c => {
+          const vocalista = data.vocalistasPorCancion?.[c] || data.cantante || "";
+          return `<li>${escaparHTML(String(c))}${tipo === "semana"
+            ? `<small style="display:block; margin:3px 0 9px; opacity:.78;">🎤 ${escaparHTML(vocalista || "Vocalista por asignar")}</small>`
+            : ""}</li>`;
+        }).join("")}
       </ul>
     `;
 
@@ -3678,6 +3710,20 @@ function obtenerDomingoServicioActual() {
    OBTENER MES DE UNA FECHA
 ===================================================== */
 
+function formatearFechaServicio(fechaISO) {
+  if (!fechaISO || !/^\\d{4}-\\d{2}-\\d{2}$/.test(fechaISO)) return "";
+
+  const [anio, mes, dia] = fechaISO.split("-").map(Number);
+  const fecha = new Date(anio, mes - 1, dia);
+  const texto = fecha.toLocaleDateString("es-ES", {
+    weekday: "long",
+    day: "numeric",
+    month: "long"
+  });
+
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
 function obtenerMesDeFecha(
   fechaISO
 ) {
@@ -3806,7 +3852,15 @@ async function sincronizarSemanaConListadoMensual() {
 
       cantante:
         domingo.cantante ||
+        semana.cantante ||
         "",
+
+      vocalistasPorCancion: Object.fromEntries(
+        (domingo.canciones || []).map(cancion => [
+          cancion,
+          semana.vocalistasPorCancion?.[cancion] || semana.cantante || domingo.cantante || ""
+        ]).filter(([, nombre]) => ["Milly", "Carolina", "Daiana", "Yarina"].includes(nombre))
+      ),
 
       notas:
         semana.notas ||
@@ -3839,6 +3893,9 @@ async function sincronizarSemanaConListadoMensual() {
 
       (semana.cantante || "") !==
         nuevaSemana.cantante ||
+
+      JSON.stringify(semana.vocalistasPorCancion || {}) !==
+        JSON.stringify(nuevaSemana.vocalistasPorCancion || {}) ||
 
       semana.fechaServicio !==
         fechaServicio;
@@ -3895,20 +3952,37 @@ async function cargarSeccion(tipo){
     if(snap.exists()){
 
       const data = snap.data();
-            if (modoEdicion && tipo === "semana") {
-  const sel = document.getElementById("cantante-semana");
-  if (sel) sel.value = data.cantante || "";
-}
-      
-      // Sección principal con título y canciones
-     cont.innerHTML = `
-  <h3>${data.titulo || ""}</h3>
-  ${tipo === "semana"
-    ? `<p>🎤 Cantante: <strong>${data.cantante || "-"}</strong></p>`
-    : ""
-  }
-  <ul>${(data.canciones || []).map(c => `<li>${c}</li>`).join("")}</ul>
-`;
+
+      if (modoEdicion) {
+        const tituloInput = document.getElementById(`titulo-${tipo}`);
+        const cancionesInput = document.getElementById(`canciones-${tipo}`);
+        if (tituloInput) tituloInput.value = data.titulo || "";
+        if (cancionesInput) cancionesInput.value = (data.canciones || []).join("\n");
+
+        if (tipo === "semana") {
+          const vocalistasInput = document.getElementById("vocalistas-semana");
+          if (vocalistasInput) {
+            vocalistasInput.value = (data.canciones || [])
+              .map(c => data.vocalistasPorCancion?.[c] || data.cantante || "")
+              .join("\n");
+          }
+        }
+      }
+
+      const fechaSemanaHtml = tipo === "semana" && data.fechaServicio
+        ? `<p class="fecha-servicio-semana" style="margin:4px 0 10px; font-weight:600;">${escaparHTML(formatearFechaServicio(data.fechaServicio))} 🗓️</p>`
+        : "";
+
+      cont.innerHTML = `
+        <h3>${escaparHTML(data.titulo || "")}</h3>
+        ${fechaSemanaHtml}
+        <ul>${(data.canciones || []).map(c => {
+          const vocalista = data.vocalistasPorCancion?.[c] || data.cantante || "";
+          return `<li>${escaparHTML(String(c))}${tipo === "semana"
+            ? `<small style="display:block; margin:3px 0 9px; opacity:.78;">🎤 ${escaparHTML(vocalista || "Vocalista por asignar")}</small>`
+            : ""}</li>`;
+        }).join("")}</ul>
+      `;
 
       // Renderizar notas si existe el contenedor
       if(notasBox){
@@ -4010,6 +4084,19 @@ async function guardarSeccion(tipo){
           )
         : undefined;
 
+    const vocalistasPorCancion = {};
+    if (tipo === "semana") {
+      const vocalistas = (document.getElementById("vocalistas-semana")?.value || "")
+        .replace(/\r/g, "")
+        .split("\n");
+      canciones.forEach((cancion, index) => {
+        const nombre = (vocalistas[index] || "").trim();
+        if (["Milly", "Carolina", "Daiana", "Yarina"].includes(nombre)) {
+          vocalistasPorCancion[cancion] = nombre;
+        }
+      });
+    }
+
 
     /* =================================================
        🎶 CANCIONES PARA LA SEMANA
@@ -4046,6 +4133,8 @@ async function guardarSeccion(tipo){
           canciones,
 
           cantante,
+
+          vocalistasPorCancion,
 
           notas,
 
@@ -4097,7 +4186,9 @@ async function guardarSeccion(tipo){
 
         canciones,
 
-        cantante
+        cantante,
+
+        vocalistasPorCancion
 
       };
 
@@ -4202,7 +4293,7 @@ async function guardarSeccion(tipo){
    ✏️ EDITAR SECCIÓN DESDE SU PROPIA TARJETA
 ===================================================== */
 
-function abrirEditorSeccion(tipo) {
+async function abrirEditorSeccion(tipo) {
 
   if (!modoEdicion) {
     return;
@@ -4233,6 +4324,30 @@ function abrirEditorSeccion(tipo) {
 
   contenedor.style.display = "block";
 
+  // Al abrir el editor semanal, cargar también las asignaciones guardadas.
+  if (tipo === "semana") {
+    try {
+      const snap = await getDoc(doc(db, "secciones", "semana"));
+      if (snap.exists()) {
+        const data = snap.data();
+        const canciones = Array.isArray(data.canciones) ? data.canciones : [];
+        const tituloInput = document.getElementById("titulo-semana");
+        const cancionesInput = document.getElementById("canciones-semana");
+        const vocalistasInput = document.getElementById("vocalistas-semana");
+        const notasInput = document.getElementById("notas-edit-semana");
+        if (tituloInput) tituloInput.value = data.titulo || "";
+        if (cancionesInput) cancionesInput.value = canciones.join("\n");
+        if (vocalistasInput) {
+          vocalistasInput.value = canciones
+            .map(c => data.vocalistasPorCancion?.[c] || data.cantante || "")
+            .join("\n");
+        }
+        if (notasInput) notasInput.value = data.notas || "";
+      }
+    } catch (error) {
+      console.error("Error cargando asignaciones de la semana:", error);
+    }
+  }
 
   /* Llevar ligeramente el formulario a la vista */
 
@@ -6496,7 +6611,8 @@ panel.innerHTML = `
       <option value="Todos">Todos</option>
       <option value="Milly">Milly</option>
       <option value="Carolina">Carolina</option>
-      <option value="Jason">Jason</option>
+      <option value="Daiana">Daiana</option>
+      <option value="Yarina">Yarina</option>
     </select>
   </div>
 `;
@@ -6527,7 +6643,7 @@ function renderEstadisticas(rangoMeses, cantanteFiltro){
   const hoy = new Date();
 
   const listaCantantes = cantanteFiltro === "Todos"
-    ? ["Milly","Carolina","Jason"]
+    ? ["Milly", "Carolina", "Daiana", "Yarina"]
     : [cantanteFiltro];
 
   listaCantantes.forEach(nombre=>{
@@ -6565,7 +6681,11 @@ function renderEstadisticas(rangoMeses, cantanteFiltro){
 
         const analisis = analisisGuardado[f];
         if (!analisis) return;
-        if (analisis.cantante !== nombre) return;
+        // Nueva estructura: vocalista asignado a cada canción.
+        // Compatibilidad con domingos históricos que solo tenían cantante general.
+        const cantanteAsignado =
+          analisis.cantantesPorCancion?.[docu.id] || analisis.cantante || "";
+        if (cantanteAsignado !== nombre) return;
 
         const evaluacion = analisis.evaluaciones?.[docu.id];
         if (!evaluacion) return;
@@ -6769,62 +6889,68 @@ function crearCardMes(mesKey) {
   );
 }
 
-    // ===== LISTA DE CANCIONES =====
+    // ===== CANCIONES: EVALUACIÓN Y VOCALISTA INDIVIDUAL =====
+    const opcionesVocalistas = ["Milly", "Carolina", "Daiana", "Yarina"];
+
     const cancionesHtml = mapaMeses[mesKey][fecha].map(id => {
       const cancion = cancionesCache.find(c => c.id === id);
       const titulo = cancion?.titulo || "—";
       const val = datosGuardados.evaluaciones?.[id] || "";
+      // Los registros antiguos se muestran con el cantante general que tenían guardado.
+      const vocalista = datosGuardados.cantantesPorCancion?.[id] || datosGuardados.cantante || "";
+
+      const vocalistaHtml = modoEdicion
+        ? `<label style="display:block; margin:5px 0 8px; font-size:13px;">
+             🎤 Vocalista:
+             <select class="vocalista-real" data-id="${id}" data-fecha="${fecha}">
+               <option value="">Sin asignar</option>
+               ${opcionesVocalistas.map(nombre => `<option value="${nombre}" ${vocalista===nombre?"selected":""}>${nombre}</option>`).join("")}
+             </select>
+           </label>`
+        : `<small style="display:block; opacity:.75; margin:3px 0 8px;">🎤 ${vocalista || "Vocalista sin asignar"}</small>`;
 
       if (modoEdicion) {
         return `
-          <li>
-            ${titulo}
-            <select class="eval-real"
-                    data-id="${id}"
-                    data-fecha="${fecha}">
-              <option value=""></option>
-              <option value="Excelente" ${val==="Excelente"?"selected":""}>🚀 Excelente</option>
-              <option value="Bien" ${val==="Bien"?"selected":""}>👍 Bien</option>
-              <option value="A mejorar" ${val==="A mejorar"?"selected":""}>‼️ A mejorar</option>
-            </select>
+          <li style="margin-bottom:10px;">
+            <strong>${titulo}</strong>
+            <div style="margin-top:5px;">
+              <select class="eval-real"
+                      data-id="${id}"
+                      data-fecha="${fecha}">
+                <option value="">Sin evaluación</option>
+                <option value="Excelente" ${val==="Excelente"?"selected":""}>🚀 Excelente</option>
+                <option value="Bien" ${val==="Bien"?"selected":""}>👍 Bien</option>
+                <option value="A mejorar" ${val==="A mejorar"?"selected":""}>‼️ A mejorar</option>
+              </select>
+            </div>
+            ${vocalistaHtml}
           </li>
         `;
-      } else {
-        const emoji =
-          val==="Excelente"?"🚀":
-          val==="Bien"?"👍":
-          val==="A mejorar"?"‼️":"";
-        return `<li>${titulo} ${emoji}</li>`;
       }
+
+      const emoji =
+        val==="Excelente"?"🚀":
+        val==="Bien"?"👍":
+        val==="A mejorar"?"‼️":"";
+      return `<li style="margin-bottom:10px;"><strong>${titulo}</strong> ${emoji}${vocalistaHtml}</li>`;
     }).join("");
 
-    // ===== CANTANTE =====
-    const cantanteHtml = modoEdicion
-      ? `<select class="cantante-real" data-fecha="${fecha}">
-          <option value=""></option>
-          <option value="Milly" ${datosGuardados.cantante==="Milly"?"selected":""}>Milly</option>
-          <option value="Carolina" ${datosGuardados.cantante==="Carolina"?"selected":""}>Carolina</option>
-          <option value="Jason" ${datosGuardados.cantante==="Jason"?"selected":""}>Jason</option>
-        </select>`
-      : `<strong>${datosGuardados.cantante || "-"}</strong>`;
-      
-
     // ===== DOMINGO =====
-domingoDiv.innerHTML = `
-  <div class="header-domingo"
-       style="display:flex; align-items:center; gap:40px; cursor:pointer;">
-    <span style="display:flex; align-items:center; gap:6px;">
-      <span class="flecha" style="display:inline-block; transition:transform 0.25s ease;">▶</span>
-      <strong>${isoToDisplay(fecha)} 🗓️</strong>
-    </span>
-    <span>🎤 Cantante: ${cantanteHtml}</span>
-  </div>
+    domingoDiv.innerHTML = `
+      <div class="header-domingo"
+           style="display:flex; align-items:center; gap:12px; cursor:pointer;">
+        <span style="display:flex; align-items:center; gap:6px;">
+          <span class="flecha" style="display:inline-block; transition:transform 0.25s ease;">▶</span>
+          <strong>${isoToDisplay(fecha)} 🗓️</strong>
+        </span>
+        <span style="font-size:13px; opacity:.75;">🎤 Vocalistas por canción</span>
+      </div>
 
-  <div class="canciones-domingo"
-       style="display:none; margin-top:8px; margin-left:25px;">
-    <ul>${cancionesHtml}</ul>
-  </div>
-`;
+      <div class="canciones-domingo"
+           style="display:none; margin-top:8px; margin-left:25px;">
+        <ul>${cancionesHtml}</ul>
+      </div>
+    `;
 
     const headerDomingo = domingoDiv.querySelector(".header-domingo");
     const contCanciones = domingoDiv.querySelector(".canciones-domingo");
@@ -6864,14 +6990,16 @@ if (modoEdicion) {
           evaluaciones[sel.dataset.id] = sel.value;
         });
 
-      const cantanteSel =
-        contenidoMes.querySelector(`.cantante-real[data-fecha="${fecha}"]`);
+      const cantantesPorCancion = {};
+      contenidoMes
+        .querySelectorAll(`.vocalista-real[data-fecha="${fecha}"]`)
+        .forEach(sel => {
+          cantantesPorCancion[sel.dataset.id] = sel.value;
+        });
 
-      const cantante = cantanteSel ? cantanteSel.value : "";
-
-      // 🔹 Guardar domingo
+      // Guardar evaluación y vocalista de cada canción.
       await setDoc(doc(db, "analisis_real", fecha), {
-        cantante,
+        cantantesPorCancion,
         evaluaciones
       }, { merge: true });
 
@@ -6959,13 +7087,15 @@ if (modoEdicion) {
           evaluaciones[sel.dataset.id] = sel.value;
         });
 
-      const cantanteSel =
-        contenidoMes.querySelector(`.cantante-real[data-fecha="${fecha}"]`);
-
-      const cantante = cantanteSel ? cantanteSel.value : "";
+      const cantantesPorCancion = {};
+      contenidoMes
+        .querySelectorAll(`.vocalista-real[data-fecha="${fecha}"]`)
+        .forEach(sel => {
+          cantantesPorCancion[sel.dataset.id] = sel.value;
+        });
 
       await setDoc(doc(db, "analisis_real", fecha), {
-        cantante,
+        cantantesPorCancion,
         evaluaciones
       }, { merge: true });
 
